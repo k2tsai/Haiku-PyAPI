@@ -99,11 +99,11 @@ build); a type drift (int↔str, the 4cc class); a source literal that
 disagrees with the header (`B_CREATE_FILE = 8` where beta6 says `O_CREAT` =
 `0x200` — the `.so` matches the source, the row still FAILs); a name the
 headers no longer define (the emitter fails to compile → the row FAILs, not a
-silent skip). Row details tag which oracle decided: `[name]` (the header's
-value) or `[expr]` (the source's own expression).
+silent skip). Row details tag which oracle decided: `[haiku]` (the header's
+value) or `[bindings]` (the source's own expression).
 
 **What is intentionally not checked:** for the names that fall back to
-`[expr]` mode (not a C symbol in this environment's headers — mostly Haiku
+`[bindings]` mode (not a C symbol in this environment's headers — mostly Haiku
 renames, e.g. beta6's cursor IDs under `BControlLook::`), the oracle is the
 source's own expression rather than the header: those rows still catch a
 stale `.so` or broken `m.attr`, but not a literal that disagrees with the

@@ -30,7 +30,7 @@ globals().update(common.bind_names(Be,
     "BView BControl BFont BScreen BAffineTransform BBitmap BAlert BListView "
     "BTabView BDeskbar BInputDevice BPrintJob BMenuItem BDragger BSlider "
     "BScrollBar BChannelControl BTextControl BTextView BLayoutItem "
-    "BTwoDimensionalLayout BCardLayout BRect BPoint B_OK B_LEFT_ARROW "
+    "BTwoDimensionalLayout BCardLayout BWindow BRect BPoint B_OK B_LEFT_ARROW "
     "B_RIGHT_ARROW B_UP_ARROW B_DOWN_ARROW B_NO_TRUNCATION "
     "B_BITMAP_NO_SERVER_LINK"))
 
@@ -501,6 +501,66 @@ def t_deskbar_rebinds():
     assert "tuple" in doc(BDeskbar, "GetItemInfo")
     assert "tuple" in doc(BDeskbar, "AddItem")
 common.check("interface:Deskbar.rebinds", t_deskbar_rebinds)
+
+
+# ------------------------------------------------- BView binding-surface
+# Shape rows pinning the standard BView surface; headless-safe.
+
+def t_view_outline_primitives():
+    # beta6 canvas outlines come from StrokeRect/FillRect (pattern +
+    # gradient overloads); DrawLine/DrawRect are not BView members on this
+    # platform (0 hits in the headers). Pinning the available surface so
+    # docs can point at it with confidence.
+    for m, frags in (("StrokeRect", ("rect: ", "pattern")),
+                     ("FillRect", ("rect: ", ))):
+        doc = getattr(BView, m).__doc__ or ""
+        assert all(f in doc for f in frags), "%s signature drift: %r" % (m, doc[:120])
+common.check("interface:BView.outline-primitives", t_view_outline_primitives)
+
+
+def t_view_subclass_hooks():
+    # Defining a Python subclass that overrides Draw/MouseDown/MouseUp/
+    # MouseMoved validates the PyBView trampoline wiring at class-creation
+    # time (pybind checks the override against the registered virtual) —
+    # no event loop or server needed.
+    class _Hooks(BView):
+        def Draw(self, updateRect):
+            pass
+        def MouseDown(self, where):
+            pass
+        def MouseUp(self, where):
+            pass
+        def MouseMoved(self, where, code, dragMessage):
+            pass
+    assert issubclass(_Hooks, BView)
+common.check("interface:BView.subclass-hooks", t_view_subclass_hooks)
+
+
+# ---- absence pins: names this platform does not have (suite "removed" idiom)
+# These are UPSTREAM Haiku names that are not kit API on R1~beta6 (0 hits in
+# the headers) — no binding may "re-add" them as a C++ mapping on beta6.
+
+common.absent("interface:BView.set-mouse-event-tracking",
+              "BView::SetMouseEventTracking does not exist on beta6 (0 hits in "
+              "the headers); the standard substitute for drag delivery here "
+              "is intercepting B_MOUSE_* via DispatchMessage")
+
+common.absent("interface:BView.draw-line-draw-rect",
+              "BView::DrawLine / BView::DrawRect are not beta6 kit API "
+              "(0 hits in the headers); the outline capability is the bound "
+              "StrokeRect/FillRect family")
+
+common.absent("interface:Window.is-key",
+              "BWindow::IsKey does not exist on beta6 (0 hits in the "
+              "headers); the key/active-window probe on this platform is the "
+              "bound IsActive (row below)")
+
+def t_window_active_probes():
+    # the active-window probe, in the names this platform has
+    assert callable(getattr(BWindow, "IsFront", None))
+    assert callable(getattr(BWindow, "IsActive", None))
+    assert not hasattr(BWindow, "IsKey")
+common.check("interface:Window.active-probes", t_window_active_probes)
 
 
 # --------------------------------------- modules not in the jam build list

@@ -13,7 +13,7 @@
 # matches its source. A name that is not a C symbol in that include context
 # (Haiku renamed or moved it, e.g. beta6's cursor IDs under BControlLook::)
 # falls back, per name, to the source's own expression; rows tag the oracle
-# used ([name] vs [expr]) in their detail.
+# used ([haiku] vs [bindings]) in their detail.
 #
 # The m.attr lines are scanned in the binding's source PREPROCESSED with
 # g++ -E (same includes as the build): #if resolved and macros expanded
@@ -25,7 +25,7 @@
 # "str"), casts (`(int)B_X`), and operator exprs (`1 << 30`, `A | B`).
 # An RHS that calls anything (`py::cast(new BClipboard(...))`, a ctor,
 # `py::int_(X)`) binds a computed value, not a header constant — out of
-# scope. In [expr] fallback the RHS text is echoed verbatim into the
+# scope. In [bindings] fallback the RHS text is echoed verbatim into the
 # emitter: it compiled in the binding's TU, so it compiles here (same
 # includes).
 #
@@ -45,8 +45,8 @@
 #                                                       C = other
 #   diff (values compared numerically for T/F, typeclass-only for C)
 #   -> one row `constants:<Module>`:
-#     PASS "<n> ok"  (or "<n> ok (k via [expr])")
-#     FAIL "name: py (S,'x') != c++ (T,1) [name]; ..." (first 5)
+#     PASS "<n> ok"  (or "<n> ok (k via [bindings])")
+#     FAIL "name: py (S,'x') != c++ (T,1) [haiku]; ..." (first 5)
 #     FAIL "emitter build failed: ..."   (e.g. a name the headers lost)
 #     FAIL "import failed (solo+closure): ..."
 # Modules with no .so in the built package -> ABSENT "absent from built
@@ -85,8 +85,8 @@ CALL_RE = re.compile(r"[A-Za-z_]\w*\s*\(")     # identifier( = a call
 #   gcc  <=14:  'NAME' was not declared in this scope
 #   gcc  15+ :  ‘NAME’ was not declared in this scope   (typographic quotes!)
 #   clang:      use of undeclared identifier 'NAME'
-# Match both quote styles and both wordings so per-name [expr] fallback works
-# on any toolchain (a miss here silently degrades a whole module to [expr]).
+# Match both quote styles and both wordings so per-name [bindings] fallback works
+# on any toolchain (a miss here silently degrades a whole module to [bindings]).
 UNDECLARED_RES = [
     re.compile(r"['‘]([A-Za-z_]\w*)['’] was not (?:declared|defined)"),
     re.compile(r"use of undeclared identifier ['‘]([A-Za-z_]\w*)['’]"),
@@ -262,9 +262,9 @@ def include_args():
 
 
 def emitter_body(consts, modes):
-    """One emit() per constant: [name] mode references the C identifier
-    itself (the oracle); [expr] mode echoes the source's own RHS."""
-    return "\n".join('\temit("%s", %s);' % (n, n if modes[n] == "name"
+    """One emit() per constant: [haiku] mode references the C identifier
+    itself (the oracle); [bindings] mode echoes the source's own RHS."""
+    return "\n".join('\temit("%s", %s);' % (n, n if modes[n] == "haiku"
                      else consts[n]) for n in sorted(consts))
 
 
@@ -286,27 +286,27 @@ def compile_emitter(mod, includes, extra_libs, body):
 
 
 def build_emitter(mod, info, extra_libs):
-    """-> (bin_p, modes, err). modes: {name: "name"|"expr"} — which oracle
+    """-> (bin_p, modes, err). modes: {name: "haiku"|"bindings"} — which oracle
     each constant's value came from. Primary: reference the constant by its
     C name (a true check against the headers). Names the headers don't
-    declare (renamed/moved in this Haiku) are flipped to [expr] — the
+    declare (renamed/moved in this Haiku) are flipped to [bindings] — the
     source's own RHS — and the TU is rebuilt; a failure gcc can't attribute
-    to a missing name drops the WHOLE module to [expr] (the emitter then
+    to a missing name drops the WHOLE module to [bindings] (the emitter then
     still proves .so-vs-source consistency)."""
     consts = info["consts"]
-    modes = {n: "name" for n in consts}
+    modes = {n: "haiku" for n in consts}
     for _ in range(3):
         bin_p, err = compile_emitter(mod, info["includes"], extra_libs,
                                      emitter_body(consts, modes))
         if err is None:
             return bin_p, modes, None
         flipped = [n for n in undeclared_names(err, consts)
-                   if modes[n] == "name"]
+                   if modes[n] == "haiku"]
         if not flipped:
             break
         for n in flipped:
-            modes[n] = "expr"
-    modes = {n: "expr" for n in consts}
+            modes[n] = "bindings"
+    modes = {n: "bindings" for n in consts}
     bin_p, err = compile_emitter(mod, info["includes"], extra_libs,
                                  emitter_body(consts, modes))
     return bin_p, modes, err
@@ -340,7 +340,7 @@ def diff_module(cxx, py, names, modes):
     bad = []
     for n in names:
         c, p = cxx.get(n), py.get(n)
-        tag = "name" if modes.get(n) == "name" else "expr"
+        tag = "haiku" if modes.get(n) == "haiku" else "bindings"
         if p is None:
             bad.append("%s: missing at runtime [%s]" % (n, tag))
         elif c is None:
@@ -366,22 +366,22 @@ def main():
                       % len(mods[mod]["consts"]))
 
     # build + run the emitters (parallel; a failure is a per-module finding)
+    def build_one(m):
+        return build_emitter(m, mods[m], extra_libs.get(m, []))
+
     ok, modes_by_mod = {}, {}
     with ThreadPoolExecutor(JOBS) as ex:
-        for mod, (bin_p, modes, err) in zip(present, ex.map(
-                lambda m: build_emitter(m, mods[m], extra_libs.get(m, [])),
-                present)):
-            if err is not None:
-                common.fail("constants:%s" % mod,
-                            "emitter build failed: " + err)
-                continue
-            try:
-                ok[mod] = run_emitter(bin_p)
-                modes_by_mod[mod] = modes
-            except Exception as e:
-                common.fail("constants:%s" % mod,
-                            "emitter run failed: %s: %s"
-                            % (type(e).__name__, e))
+        results = list(ex.map(build_one, present))
+    for mod, (bin_p, modes, err) in zip(present, results):
+        if err is not None:
+            common.fail("constants:%s" % mod, "emitter build failed: " + err)
+            continue
+        try:
+            ok[mod] = run_emitter(bin_p)
+            modes_by_mod[mod] = modes
+        except Exception as e:
+            common.fail("constants:%s" % mod,
+                        "emitter run failed: %s: %s" % (type(e).__name__, e))
     names_by_mod = {m: list(mods[m]["consts"]) for m in ok}
 
     # the Python side: same TSS-aware strategy (chunk when the union
@@ -440,9 +440,9 @@ def main():
             common.fail("constants:%s" % mod, "; ".join(bad[:5]))
         else:
             names = names_by_mod[mod]
-            n_expr = sum(1 for n in names if modes_by_mod[mod][n] != "name")
+            n_expr = sum(1 for n in names if modes_by_mod[mod][n] != "haiku")
             detail = "%d ok" % len(names) + (
-                " (%d via [expr])" % n_expr if n_expr else "")
+                " (%d via [bindings])" % n_expr if n_expr else "")
             common.check("constants:%s" % mod, lambda d=detail: d)
 
     sys.exit(common.report("test_constants"))
