@@ -59,7 +59,7 @@ py::class_<BBitmapStream, PyBBitmapStream, BPositionIO>(m, "BBitmapStream")
 .def("SetSize", &BBitmapStream::SetSize, "", py::arg("size"))
 //.def("DetachBitmap", &BBitmapStream::DetachBitmap, "", py::arg("_bitmap"))
 //.def("DetachBitmap", &DetachBitmap_wrapper, "", py::arg("_bitmap")) //ok, it compiles, but... How do we pass the std::vector<BBitmap*> called _bitmap?
-.def("DetachBitmap", [](BBitmapStream& self) {
+.def("DetachBitmap", [](BBitmapStream& self) -> py::tuple {
         BBitmap* bitmap = nullptr;
         status_t status = self.DetachBitmap(&bitmap);
         

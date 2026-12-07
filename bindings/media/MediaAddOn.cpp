@@ -116,7 +116,7 @@ py::class_<BMediaAddOn>(m, "BMediaAddOn")
 .def("InitCheck",&InitCheck_wrapper, "")
 .def("CountFlavors", &BMediaAddOn::CountFlavors, "")
 //.def("GetFlavorAt", &BMediaAddOn::GetFlavorAt, "", py::arg("index"), py::arg("_info"))
-.def("GetFlavorAt", [](BMediaAddOn& self, int32 index) {
+.def("GetFlavorAt", [](BMediaAddOn& self, int32 index) -> py::tuple {
 	const flavor_info* _info = nullptr;
 	status_t result = self.GetFlavorAt(index,&_info);
 	if (result == B_OK && _info != nullptr) {

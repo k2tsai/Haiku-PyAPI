@@ -182,9 +182,9 @@ Return the size of the flattened object in bytes.
 :rtype: int
 )doc")
 //.def("Flatten", &BPropertyInfo::Flatten, R"doc(
-.def("Flatten", [](const BPropertyInfo& self, ssize_t numBytes) {
+.def("Flatten", [](const BPropertyInfo& self, ssize_t numBytes) -> py::tuple {
     if (numBytes <= 0) {
-        return py::make_tuple((status_t)B_BAD_VALUE, py::bytes(""));
+        return py::make_tuple(B_BAD_VALUE, py::bytes(""));
     }
     std::vector<char> buffer(numBytes);
     status_t status = self.Flatten(static_cast<void*>(buffer.data()), numBytes);
@@ -202,10 +202,10 @@ The status of the call is returned in a tuple along with the filled buffer.
    
 :rtype: tuple
 )doc", py::arg("numBytes"))
-.def("Flatten", [](BPropertyInfo& self){
+.def("Flatten", [](BPropertyInfo& self) -> py::tuple {
 	ssize_t size = self.FlattenedSize();
 	if (size < 0) {
-        return py::make_tuple((status_t)size, py::bytes(""));
+        return py::make_tuple(size, py::bytes(""));
     }
 	std::vector<char>data(size);
 	//void * buffer = nullptr;

@@ -22,7 +22,7 @@ py::class_<BNodeInfo>(m, "BNodeInfo")
 .def("SetTo", &BNodeInfo::SetTo, "", py::arg("node"))
 .def("InitCheck", &BNodeInfo::InitCheck, "")
 //.def("GetType", &BNodeInfo::GetType, "", py::arg("type"))
-.def("GetType", [](BNodeInfo& self){
+.def("GetType", [](BNodeInfo& self) -> py::tuple {
 	char type[B_MIME_TYPE_LENGTH];
 	status_t status = self.GetType(type);
 	if (status == B_OK) {
@@ -71,7 +71,7 @@ py::class_<BNodeInfo>(m, "BNodeInfo")
 }, "")*/
 .def("SetIcon", py::overload_cast<const uint8*, size_t>(&BNodeInfo::SetIcon), "", py::arg("data"), py::arg("size"))
 //.def("GetPreferredApp", &BNodeInfo::GetPreferredApp, "", py::arg("signature"), py::arg("verb")=B_OPEN)
-.def("GetPreferredApp", [](BNodeInfo& self,app_verb verb){
+.def("GetPreferredApp", [](BNodeInfo& self,app_verb verb) -> py::tuple {
 	char signature[B_MIME_TYPE_LENGTH];
 	status_t status = self.GetPreferredApp(signature,verb);
 	if (status == B_OK) {

@@ -300,7 +300,7 @@ Return the data of the key.
 :rtype: py::bytes (bytes)
 )doc")
 //.def("GetData", &BKey::GetData, "", py::arg("buffer"), py::arg("bufferSize"))
-.def("GetData", [](BKey& self,size_t bufferSize){
+.def("GetData", [](BKey& self,size_t bufferSize) -> py::tuple {
 	if (bufferSize == 0) {
         return py::make_tuple(B_OK, py::bytes(""));
     }
