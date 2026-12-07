@@ -152,60 +152,27 @@ def closure(*wanted):
 
 
 # --------------------------------------------------------------------------
-# Runtime awareness: the TSS-key import wall.
+# Import discipline.
 #
-# WHY this exists: every imported pybind11 v3 extension module consumes a
-# handful of CPython TSS (pthread) keys (its internals managers; measured
-# ~4 steady-state, 8-10 for the first module). The pool is process-wide:
-#   - Haiku CPython 3.14 (stub TLS): ~507 usable  -> ~120 modules/process
-#   - Linux CPython (native pthread): ~1024       -> ~250 modules/process
-# Past the pool, the next module's import ABORTS the process ("could not
-# initialize the TSS key"). A second, subtler wall: a FAILED import leaves
-# partial C++ registrations behind, so the same process can never cleanly
-# re-import that module (or anything sharing its types) — import faults are
-# process-poisoning.
+# Two facts shape how the suite imports the farm; both are properties of
+# the bindings, not workarounds:
+#   - imports must follow the dependency CLOSURE: a type's base module
+#     must load first (AppFileInfo needs NodeInfo's BNodeInfo registered).
+#     Anything cross-module uses closure() for the order.
+#   - a FAILED import leaves partial C++ registrations behind and poisons
+#     the process against re-importing that module (or anything sharing
+#     its types) — so every suite runs in its own child process, and a
+#     module that fails to import is REPORTED, never retried.
 #
-# The suite is therefore subprocess-based (never the whole stack in one
-# process), and import_strategy() picks the granularity from the MEASURED
-# pool — no platform name-checks: if the module set fits the pool with
-# margin, one child process imports everything (fast); otherwise it falls
-# back to one fault-isolated child per module (safe). If Haiku's pool ever
-# grows (e.g. the deferred lazy-TSS pybind11 patch), this code speeds up
-# automatically with no change.
-KEYS_PER_MODULE = 4
-POOL_MARGIN = 64
-
-
-def tss_pool():
-    """Measure the process TSS-key pool: create keys until failure, release
-    them all. None if unmeasurable (stay conservative)."""
-    try:
-        import ctypes
-        lib = ctypes.pythonapi
-        lib.PyThread_tss_create.restype = ctypes.c_int
-        lib.PyThread_tss_create.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
-        lib.PyThread_tss_delete.restype = ctypes.c_int
-        lib.PyThread_tss_delete.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
-        keys = []
-        while len(keys) < 8192:
-            k = ctypes.c_void_p()
-            if lib.PyThread_tss_create(ctypes.byref(k)) != 0:
-                break
-            keys.append(k)
-        for k in keys:
-            lib.PyThread_tss_delete(ctypes.byref(k))
-        return len(keys)
-    except BaseException:
-        return None
-
-
-def import_strategy(modules):
-    """'single' if `modules` fit one process's TSS pool with margin, else
-    'per-module' (one fault-isolated child each)."""
-    pool = tss_pool()
-    if pool is not None and pool >= len(modules) * KEYS_PER_MODULE + POOL_MARGIN:
-        return "single"
-    return "per-module"
+# History: pybind11 <= 3.0.1 allocated a TSS (pthread) key per module
+# init. Haiku's CPython pool (~507 keys; Linux ~1024) then capped one
+# process at ~120 modules, and the next import ABORTED the interpreter
+# ("could not initialize the TSS key") — which is why an adaptive
+# strategy layer (measured pool, per-module fallback children) once lived
+# here. pybind11 >= 3.0.2 (upstream #5834) moved internals to
+# thread_local, a full 200-module farm imports in one process, and the
+# strategy layer retired with the wall (Haiku-PyAPI 72cc169 moved the
+# pin; measured on beta6, 2026-12-07).
 
 
 def check(name, fn):

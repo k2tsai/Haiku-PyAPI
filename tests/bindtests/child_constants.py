@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-# child_constants.py — the Python side of the constants sweep: dump each
-# module's constant values/types at runtime, one process per module (or one
-# "chunk" process for the whole union closure when the TSS pool fits it —
-# see common.import_strategy; a failed import poisons the process, so the
-# solo->closure retry always runs in a fresh subprocess).
+# child_constants.py — the Python side of the constants sweep: ONE process
+# imports the whole union closure (dependency-ordered) and dumps each
+# module's constant values/types at runtime. A failed import poisons the
+# process for THAT module's re-import, so it is reported and skipped,
+# never retried — the parent turns each failure into an honest FAIL row.
+# (Pre-pybind11-3.0.2 there was also a TSS-key wall that forced per-module
+# children; see the history note in common.py. pybind11 >= 3.0.2 imports
+# the full farm in one process, so this child does exactly that.)
 #
 # Usage:
-#   python3 child_constants.py <module> '<json [names]>' <solo|closure>
 #   python3 child_constants.py chunk '<json [modules]>' '<json {mod: [names]}>'
 # Prints one JSON line:
-#   per-module: [[name, typeclass, value], ...]
-#   chunk:      {"loaded": [...], "failed_at": mod|null, "results": {mod: rows}}
+#   {"loaded": [...], "failed": {mod: "Exc: msg"}, "results": {mod: rows}}
 # typeclass: T = the C "integral" class — int (bool included) and pybind
 #            enum instances (int()-extractable), S = str, F = float,
 #            C = anything else (a C++ composite on the emitter side —
@@ -65,41 +66,25 @@ def dump_rows(Be, names):
     return res
 
 
-mode = sys.argv[1]
-if mode == "chunk":
-    # ONE process imports the WHOLE union closure. A failure at module X
-    # poisons the process (partial C++ registrations), so report what was
-    # loaded and stop; the parent falls back to per-module children for the
-    # remainder.
-    union = json.loads(sys.argv[2])
-    names_by_mod = json.loads(sys.argv[3])
-    results, failed_at = {}, None
-    for m in union:
-        try:
-            try_load([m])     # the Be package persists across try_load calls
-        except BaseException:
-            failed_at = m
-            break
+if sys.argv[1] != "chunk":
+    sys.stderr.write("usage: child_constants.py chunk '<json [modules]>' "
+                     "'<json {mod: [names]}>'\n")
+    sys.exit(2)
+
+# ONE process imports the WHOLE union closure, dependency-ordered by the
+# parent's common.closure(). A failed import is recorded and the sweep
+# continues (most unrelated modules still import cleanly); a failure that
+# truly poisons the process loses the remainder, and the parent reports
+# those modules as import failures — no fallback children exist anymore.
+union = json.loads(sys.argv[2])
+names_by_mod = json.loads(sys.argv[3])
+results, failed = {}, {}
+for m in union:
+    try:
+        try_load([m])     # the Be package persists across try_load calls
         results[m] = dump_rows(sys.modules["Be"], names_by_mod[m])
-    print("JSON " + json.dumps({"loaded": list(results),
-                                "failed_at": failed_at,
-                                "results": results}))
-    sys.exit(0)
-
-mod = sys.argv[1]
-names = json.loads(sys.argv[2])
-if mode == "solo":
-    Be = try_load([mod])
-else:  # closure
-    import selectmods
-    found, deps, order, stock, _ = selectmods.analyze()
-    got, stack = set(), [mod]
-    while stack:
-        m = stack.pop()
-        if m in got:
-            continue
-        got.add(m)
-        stack.extend(deps.get(m, ()))
-    Be = try_load(sorted(got, key=lambda m: order.get(m, 9999)))
-
-print("JSON " + json.dumps(dump_rows(Be, names)))
+    except BaseException as e:
+        failed[m] = "%s: %s" % (type(e).__name__, str(e)[:120])
+print("JSON " + json.dumps({"loaded": list(results),
+                            "failed": failed,
+                            "results": results}))

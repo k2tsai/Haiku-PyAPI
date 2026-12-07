@@ -39,8 +39,8 @@ FAIL or ERROR. A single suite runs the same way: `python3 test_storage.py`.
 
 ## Baseline report
 
-`baseline-<base>.txt` (`baseline-99940f7.txt` here) is a sample output from a
-full `run_all.py` against the base bindings `99940f7` on beta6
+`baseline-<base>.txt` (`baseline-72cc169.txt` here) is a sample output from a
+full `run_all.py` against the base bindings `72cc169` on beta6
 `hrev59866+79`. Running the suite the same way should give matching output.
 
 ## Paired regression tests
@@ -59,8 +59,8 @@ regression net you can trust.
 [requirements](IMPLEMENTATION.md#requirements) and why each is needed, how the
 [constants sweep](IMPLEMENTATION.md#the-constants-sweep) works (the compiler as
 oracle), the [file-by-file layout](IMPLEMENTATION.md#files), the
-[TSS-key import wall](IMPLEMENTATION.md#runtime-awareness-the-tss-key-import-wall)
-the subprocess design works around,
+[import discipline](IMPLEMENTATION.md#import-discipline)
+the subprocess design follows,
 [configuration](IMPLEMENTATION.md#configuration), the [return
 conventions](IMPLEMENTATION.md#return-conventions-the-behavior-rows-pin-so-fixes-dont-regress)
 the behavior rows pin, how to read the

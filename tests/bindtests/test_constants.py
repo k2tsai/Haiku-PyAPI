@@ -39,7 +39,7 @@
 #   emitter build+run  -> {name: (typeclass, value)}   T = integral, S = string,
 #                                                       F = float/double,
 #                                                       C = composite
-#   Python child (the TSS-aware chunk/solo->closure harness)
+#   Python child (one process, the whole union closure in dependency order)
 #                    -> {name: (typeclass, value)}     T = int (incl. bool,
 #                                                       pybind enums),
 #                                                       S = str, F = float,
@@ -413,47 +413,26 @@ def main():
     py_vals = {}
     if ok:
         union = common.closure(*ok)
-        strat = common.import_strategy(union)
-        print("strategy: %s (union=%d modules, %d with constants)"
-              % (strat, len(union), len(ok)))
-        done = set()
-        if strat == "single":
-            p = subprocess.run([sys.executable, CHILD, "chunk",
-                                json.dumps(union), json.dumps(names_by_mod)],
-                               cwd="/", capture_output=True, text=True,
-                               timeout=900)
-            line = [l for l in p.stdout.splitlines() if l.startswith("JSON ")]
-            if line:
-                payload = json.loads(line[0][5:])
-                for m, rows in payload["results"].items():
-                    done.add(m)
-                    py_vals[m] = {n: (tc, v) for n, tc, v in rows}
-                rest = [m for m in ok if m not in done]
-                if rest:
-                    print("chunk stopped at %s -> per-module fallback for %d"
-                          % (payload["failed_at"], len(rest)))
-            else:
-                rest = list(ok)
-        else:
-            rest = sorted(ok)
-        for mod in rest:
-            p = subprocess.run([sys.executable, CHILD, mod,
-                                json.dumps(names_by_mod[mod]), "solo"],
-                               cwd="/", capture_output=True, text=True,
-                               timeout=120)
-            line = [l for l in p.stdout.splitlines() if l.startswith("JSON ")]
-            if not line:
-                p = subprocess.run([sys.executable, CHILD, mod,
-                                    json.dumps(names_by_mod[mod]), "closure"],
-                                   cwd="/", capture_output=True, text=True,
-                                   timeout=120)
-                line = [l for l in p.stdout.splitlines() if l.startswith("JSON ")]
-            if not line:
+        p = subprocess.run([sys.executable, CHILD, "chunk",
+                            json.dumps(union), json.dumps(names_by_mod)],
+                           cwd="/", capture_output=True, text=True,
+                           timeout=900)
+        line = [l for l in p.stdout.splitlines() if l.startswith("JSON ")]
+        if not line:
+            # the child died before printing (a poisoning import takes the
+            # process with it): every module still unreported is a finding
+            for mod in sorted(ok):
                 common.fail("constants:%s" % mod,
-                            "import failed (solo+closure): "
+                            "import failed (union): "
                             + (p.stderr.strip().splitlines() or ["?"])[-1][:160])
-                continue
-            py_vals[mod] = {n: (tc, v) for n, tc, v in json.loads(line[0][5:])}
+        else:
+            payload = json.loads(line[0][5:])
+            for m, rows in payload["results"].items():
+                py_vals[m] = {n: (tc, v) for n, tc, v in rows}
+            for m, why in payload.get("failed", {}).items():
+                if m in ok and m not in py_vals:
+                    common.fail("constants:%s" % m,
+                                "import failed (union): " + why)
 
     for mod in sorted(ok):
         if mod not in py_vals:

@@ -120,37 +120,32 @@ follow-up.
 | File | Role |
 |---|---|
 | `test_constants.py` | the constants sweep (above): extract → emit → diff, one `constants:<Module>` row per module. |
-| `child_constants.py` | the sweep's Python side: dump each module's `(typeclass, value)` at runtime — one "chunk" child for the whole import-closure when the TSS pool fits, else fault-isolated solo→closure children per module (see Runtime awareness). |
+| `child_constants.py` | the sweep's Python side: one child imports the whole import-closure in dependency order and dumps each module's `(typeclass, value)` at runtime; failed imports are reported, never retried (see Import discipline). |
 | `test_storage.py` `test_message.py` `test_support.py` `test_interface.py` `test_appmedia.py` | per-kit behavior rows: return conventions, tuple shapes, beta6 removals pinned ABSENT, the BQuery kernel grammar + index rules, headless-safe class smokes. |
-| `common.py` | loader (built-bindings dir + selectmods closure), TSS pool measurement + import strategy, `check`/`fail`/`skip`/`absent`/`report` JSON-line protocol, scratch dir, env/`.env` config. |
+| `common.py` | loader (built-bindings dir + selectmods closure for dependency-ordered imports), `check`/`fail`/`skip`/`absent`/`report` JSON-line protocol, scratch dir, env/`.env` config. |
 | `run_all.py` | runs every `test_*.py` in a fresh subprocess each (cwd=/ so no local `Be` package can shadow the built bindings), aggregates the JSON lines, exits nonzero on any FAIL/ERROR. |
 | `selectmods.py` | static analysis of the bindings: the module dependency graph + stock import order, behind `common.closure()`; `--budget` checks a set against the TSS pool. |
 | `.env.example` | template for a local `.env` — copy + edit for a non-standard layout (see Configuration). |
 
-## Runtime awareness: the TSS-key import wall
+## Import discipline
 
-The suite is subprocess-based because of two process-level walls
+The suite is subprocess-based because of two process-level facts
 (documented in `common.py`):
 
-1. **TSS pool**: each imported pybind11 v3 module consumes ~4 CPython TSS
-   (pthread) keys; the pool is process-wide (~507 usable on Haiku CPython
-   3.14, ~1024 on Linux). Past the pool the next import aborts the process.
-2. **Import poisoning**: a *failed* import leaves partial C++ registrations
-   behind, so that process can never cleanly re-import the module — import
-   faults need a fresh process.
+1. **Dependency order**: a type's base module must import first
+   (AppFileInfo needs NodeInfo's `BNodeInfo` registered) — anything
+   cross-module imports through the `selectmods` closure order.
+2. **Import poisoning**: a *failed* import leaves partial C++
+   registrations behind, so that process can never cleanly re-import the
+   module — a failed module is reported, never retried.
 
-`common.import_strategy()` **measures the pool at runtime** (create-until-
-fail, release all — no platform name-checks) and picks:
-
-- `single` — the whole union closure fits the pool with margin → one child
-  process imports everything (fast; e.g. Linux, or a future Haiku build
-  with the deferred lazy-TSS pybind11 patch, which this adapts to
-  automatically);
-- `per-module` — one fault-isolated child per module, solo→closure retry
-  (current Haiku behavior).
-
-Every suite prints `strategy: ...` on its run; a `single`-mode child that
-fails at module X falls back to per-module for X and the rest.
+One child process imports the whole union closure per sweep. History:
+pybind11 ≤ 3.0.1 allocated a TSS (pthread) key per module init, and
+Haiku's CPython pool (~507 keys) capped one process at ~120 modules — the
+suite once carried an adaptive strategy layer with per-module fallback
+children to work around that wall. pybind11 ≥ 3.0.2 moved internals to
+`thread_local` (upstream #5834), a full farm imports in one process, and
+the strategy layer was retired with the pin move (`72cc169`).
 
 ## Configuration
 
@@ -209,9 +204,10 @@ Other beta6 API shapes the rows pin:
 
 ## Baseline report
 
-`baseline-<base>.txt` (`baseline-99940f7.txt`) is a full `run_all.py` output
-pinned to a base commit + beta6 hrev — the base bindings `99940f7`, run on
-beta6 `hrev59866+79`. Read as the suite's report on that base:
+`baseline-<base>.txt` (`baseline-72cc169.txt`) is a full `run_all.py` output
+pinned to a base commit + beta6 hrev — the base bindings `72cc169`
+(pybind11 v3.1 + the ControlLook/StringList fixes), run on beta6
+`hrev59866+79`. Read as the suite's report on that base:
 
 - `PASS` = equivalent to the C API;
 - `FAIL` = built but the value/behavior is wrong;
