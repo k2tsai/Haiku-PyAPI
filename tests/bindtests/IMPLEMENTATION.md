@@ -98,18 +98,22 @@ composite (pointer / struct — value not comparable, e.g. `be_roster`).
 build); a type drift (int↔str, the 4cc class); a source literal that
 disagrees with the header (`B_CREATE_FILE = 8` where beta6 says `O_CREAT` =
 `0x200` — the `.so` matches the source, the row still FAILs); a name the
-headers no longer define (the emitter fails to compile → the row FAILs, not a
-silent skip). Row details tag which oracle decided: `[haiku]` (the header's
-value) or `[bindings]` (the source's own expression).
+headers cannot resolve (the row FAILs with `not referenceable as a header
+constant` — never a silent skip, never a weaker stand-in). The headers are
+the one oracle: there is no source-echo mode and nothing tags an oracle.
 
-**What is intentionally not checked:** for the names that fall back to
-`[bindings]` mode (not a C symbol in this environment's headers — mostly Haiku
-renames, e.g. beta6's cursor IDs under `BControlLook::`), the oracle is the
-source's own expression rather than the header: those rows still catch a
-stale `.so` or broken `m.attr`, but not a literal that disagrees with the
-header — the behavior rows carry spec-level pins there. Constants the binding
+**What is intentionally not checked:** names the compiler cannot reference
+as exported — renamed/moved, class-scoped (e.g. `BControlLook::B_FOCUSED`
+exported flat as `B_FOCUSED`), runtime globals (e.g.
+`BTimeZone::kNameOfGmtZone`) — are reported as violations, not compared.
+Comparing the source against itself is deliberately *not* the fallback: a
+check whose expectation is chosen after seeing why it failed is a repair,
+not a test; those rows point at the binding pattern instead, and the
+module's other names keep their true header check. Constants the binding
 exposes without an `m.attr` line (`py::enum_(...).value()` auto-exports,
-`py::cast` bindings) are not swept at all; behavior rows cover those.
+`py::cast` bindings) are not swept at all; behavior rows cover those, and
+teaching the sweep the `.value("NAME", Name::NAME)` shape is a known
+follow-up.
 
 ## Files
 
